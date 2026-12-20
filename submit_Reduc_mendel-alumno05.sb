@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH -p hpc-bio-mendel
+#SBATCH -D /home/alumno05/lab-py-advan
+#SBATCH -J reduc_alumno05
+#SBATCH -o slurm-%j.out
+#SBATCH -e slurm-%j.err
+
+module load anaconda/2025.06 2>/dev/null || true
+cd /home/alumno05/lab-py-advan
+
+PYBIN="/nas/hdd-0/modules/anaconda3-2025/bin/python3"
+[ -x "$PYBIN" ] || PYBIN="$(which python3)"
+
+echo "=== START ==="
+echo "PYBIN: $PYBIN"
+"$PYBIN" -u run_reduc_alumno05.py
+echo "=== END ==="
