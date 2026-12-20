@@ -1,0 +1,11 @@
+#!/bin/bash
+#SBATCH -p hpc-bio-mendel
+#SBATCH -c 4
+#SBATCH -D /home/alumno05/lab-py-advan
+#SBATCH -J gc_alumno05
+#SBATCH -o slurm-%j.out
+#SBATCH -e slurm-%j.err
+
+module load anaconda/2025.06
+cd /home/alumno05/lab-py-advan
+ipython GC_content-par-solution-alumno05.ipynb
