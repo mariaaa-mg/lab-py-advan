@@ -1,11 +1,117 @@
 #!/bin/bash
 #SBATCH -p hpc-bio-mendel
-#SBATCH -c 4
+#SBATCH -c 8
 #SBATCH -D /home/alumno05/lab-py-advan
-#SBATCH -J gc_alumno05
+#SBATCH -J gc_sweep_alumno05
 #SBATCH -o slurm-%j.out
 #SBATCH -e slurm-%j.err
 
 module load anaconda/2025.06
 cd /home/alumno05/lab-py-advan
-ipython GC_content-par-solution-alumno05.ipynb
+
+PYBIN="/nas/hdd-0/modules/anaconda3-2025/bin/python3"
+[ -x "$PYBIN" ] || PYBIN="$(which python3)"
+
+"$PYBIN" -u - << 'PYEOF'
+import time
+import numpy as np
+from concurrent.futures import ProcessPoolExecutor
+from numba import njit, prange, set_num_threads
+
+rng = np.random.default_rng(0)
+N, L = 1000, 3000
+arr = rng.integers(0, 4, size=(N, L), dtype=np.uint8)
+
+def gc_seq_rows(a):
+    out = np.empty(a.shape[0], dtype=np.float64)
+    for i in range(a.shape[0]):
+        c = 0
+        row = a[i]
+        for j in range(a.shape[1]):
+            v = row[j]
+            if v == 1 or v == 2:
+                c += 1
+        out[i] = c / a.shape[1]
+    return out
+
+def _mp_chunk(args):
+    sub, w_start, w_end = args
+    n, m = sub.shape
+    out = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        c = 0
+        row = sub[i]
+        for j in range(m):
+            v = row[j]
+            if v == 1 or v == 2:
+                c += 1
+        out[i] = c / m
+    return out
+
+def gc_mp(a, workers):
+    step = (a.shape[0] + workers - 1) // workers
+    chunks = [(a[i:i+step], 0, a.shape[1]) for i in range(0, a.shape[0], step)]
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        parts = list(ex.map(_mp_chunk, chunks))
+    return np.concatenate(parts)
+
+@njit(parallel=True)
+def gc_numba_rows(a):
+    n, m = a.shape
+    out = np.empty(n, dtype=np.float64)
+    for i in prange(n):
+        c = 0
+        for j in range(m):
+            v = a[i, j]
+            if v == 1 or v == 2:
+                c += 1
+        out[i] = c / m
+    return out
+
+@njit(parallel=True)
+def gc_sliding_window_numba(seq, win):
+    n = seq.shape[0]
+    out_len = n - win + 1
+    out = np.empty(out_len, dtype=np.float64)
+    for i in prange(out_len):
+        c = 0
+        for j in range(i, i + win):
+            v = seq[j]
+            if v == 1 or v == 2:
+                c += 1
+        out[i] = c / win
+    return out
+
+t0 = time.perf_counter()
+ref = gc_seq_rows(arr)
+t_seq = time.perf_counter() - t0
+print(f"SEQ_ROWS: {t_seq*1000:.3f} ms")
+
+genome = arr.ravel()
+win = 500
+_ = gc_sliding_window_numba(genome[:2000], win)
+
+for w in (1, 2, 4, 8):
+    set_num_threads(w)
+    _ = gc_numba_rows(arr[:16])
+
+    t0 = time.perf_counter()
+    res_mp = gc_mp(arr, w)
+    t_mp = time.perf_counter() - t0
+    diff_mp = float(np.max(np.abs(ref - res_mp)))
+
+    t0 = time.perf_counter()
+    res_nb = gc_numba_rows(arr)
+    t_nb = time.perf_counter() - t0
+    diff_nb = float(np.max(np.abs(ref - res_nb)))
+
+    t0 = time.perf_counter()
+    res_sw = gc_sliding_window_numba(genome, win)
+    t_sw = time.perf_counter() - t0
+
+    print(
+        f"W={w} | MP={t_mp*1000:.3f} ms (diff={diff_mp}) | "
+        f"NB_ROWS={t_nb*1000:.3f} ms (diff={diff_nb}, sp={t_seq/t_nb:.2f}x) | "
+        f"NB_WIN={t_sw*1000:.3f} ms (mean={res_sw.mean():.3f})"
+    )
+PYEOF
