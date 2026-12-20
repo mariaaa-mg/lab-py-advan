@@ -2,6 +2,7 @@
 #SBATCH -p hpc-bio-mendel
 #SBATCH -D /home/alumno05/lab-py-advan
 #SBATCH -J reduc_alumno05
+#SBATCH -c 8
 #SBATCH -o slurm-%j.out
 #SBATCH -e slurm-%j.err
 
@@ -11,7 +12,13 @@ cd /home/alumno05/lab-py-advan
 PYBIN="/nas/hdd-0/modules/anaconda3-2025/bin/python3"
 [ -x "$PYBIN" ] || PYBIN="$(which python3)"
 
-echo "=== START ==="
+VALUE="${1:-100000000}"
+export CORES="1,2,4,8"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
+export MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+
+echo "=== START VALUE=$VALUE CORES=$CORES ==="
 echo "PYBIN: $PYBIN"
-"$PYBIN" -u run_reduc_alumno05.py
+"$PYBIN" -u run_reduc_alumno05.py "$VALUE"
 echo "=== END ==="
